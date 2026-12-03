@@ -1,0 +1,17 @@
+{
+  "properties": {
+    "max": {
+      "description": "The largest integer that may be returned.",
+      "type": "integer"
+    },
+    "min": {
+      "description": "The smallest integer that may be returned.",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "min",
+    "max"
+  ],
+  "type": "object"
+}
