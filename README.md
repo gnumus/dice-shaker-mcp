@@ -10,49 +10,21 @@ generating integers in an inclusive range.
 
 ## Install
 
-Linux:
-
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
 python -m pip install -e '.[dev]'
-```
-
-Windows (PowerShell):
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -e ".[dev]"
 ```
 
 ## Run
 
 The server uses stdio by default:
 
-Linux:
-
-```bash
-dice-shaker-mcp
-```
-
-Windows (PowerShell):
-
-```powershell
+```text
 dice-shaker-mcp
 ```
 
 For Streamable HTTP:
 
-Linux:
-
-```bash
-dice-shaker-mcp --transport http --host 127.0.0.1 --port 8000
-```
-
-Windows (PowerShell):
-
-```powershell
+```text
 dice-shaker-mcp --transport http --host 127.0.0.1 --port 8000
 ```
 
@@ -72,15 +44,7 @@ six-sided die.
 
 Run the canonical quality and transport checks:
 
-Linux:
-
-```bash
-python scripts/check.py
-```
-
-Windows (PowerShell):
-
-```powershell
+```text
 python scripts/check.py
 ```
 
