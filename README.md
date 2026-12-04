@@ -83,3 +83,9 @@ Windows (PowerShell):
 ```powershell
 python scripts/check.py
 ```
+
+## Disclaimer
+
+This software is provided **"as is"**, without warranty of any kind. Use it at your own risk—the author is not responsible for any damages, data loss, or other consequences resulting from its use.
+
+See the [LICENSE](./LICENSE) file for full details.
