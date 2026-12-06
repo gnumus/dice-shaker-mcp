@@ -1,0 +1,27 @@
+# dice-shaker-mcp configuration example
+# Copy this file to config.yaml (or any path) and edit it.
+# By default the application looks for config.yaml in the working directory.
+# Override with --config PATH (or -c PATH).
+# The application will not start if the resolved config file is missing.
+
+auth:
+  # Set to false to disable authentication completely (HTTP transport only).
+  # STDIO transport never requires authentication.
+  enabled: true
+
+  # List of valid API keys. Clients must send one of these in the
+  # Authorization: Bearer <key> header.
+  #
+  # Important: if "enabled" is true and "keys" is empty (or missing),
+  # the application refuses to start.
+  # Example of a configuration that will fail to start:
+  #   enabled: true
+  #   keys: []
+  keys:
+    - "sk-example-change-me-1"
+    - "sk-example-change-me-2"
+
+  # Controls logging of authentication events.
+  # false (default, recommended): no key material is logged.
+  # true: success/failure events log a masked key.
+  log_masked_keys: false

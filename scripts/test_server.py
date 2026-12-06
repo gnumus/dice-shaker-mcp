@@ -10,17 +10,21 @@ To cover a new tool, add a ``ToolCheck`` subclass and append an instance to ``CH
 """
 
 import asyncio
+import json
+import secrets
 import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from abc import ABC, abstractmethod
-from collections.abc import AsyncIterator, Callable
-from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import ClassVar, Generic, NoReturn, TypeAlias, TypeVar
+from typing import ClassVar, Generic, NoReturn, TypeVar
 
+import httpx2 as httpx
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import streamable_http_client
@@ -32,8 +36,7 @@ HTTP_START_TIMEOUT_SECONDS = 15.0
 HTTP_POLL_INTERVAL_SECONDS = 0.1
 HTTP_CONNECT_TIMEOUT_SECONDS = 0.2
 PROCESS_STOP_TIMEOUT_SECONDS = 5.0
-
-SessionFactory: TypeAlias = Callable[[str], AbstractAsyncContextManager[ClientSession]]
+HTTP_UNAUTHORIZED_STATUS = 401
 
 OutputT = TypeVar("OutputT")
 
@@ -83,8 +86,8 @@ class ToolCheck(ABC, Generic[OutputT]):
 
     async def _check_success(self, session: ClientSession, transport: str) -> None:
         result = await session.call_tool(self.tool_name, self.arguments())
-        structured = result.structuredContent
-        if result.isError or not isinstance(structured, dict):
+        structured = result.structured_content
+        if result.is_error or not isinstance(structured, dict):
             _fail(f"{self.tool_name} failed over {transport}: {result}")
         output = self.parse(structured)
         sys.stdout.write(f"{transport}: {self.tool_name}: {self.describe(output)}\n")
@@ -93,7 +96,7 @@ class ToolCheck(ABC, Generic[OutputT]):
         self, session: ClientSession, transport: str, arguments: dict[str, object]
     ) -> None:
         result = await session.call_tool(self.tool_name, arguments)
-        if not result.isError:
+        if not result.is_error:
             _fail(f"{self.tool_name} accepted invalid arguments {arguments} over {transport}")
 
 
@@ -148,10 +151,12 @@ def _server_executable() -> str:
 
 
 @asynccontextmanager
-async def _stdio_session(command: str) -> AsyncIterator[ClientSession]:
+async def _stdio_session(command: str, config_path: Path) -> AsyncGenerator[ClientSession, None]:
     """Start the server over stdio and yield an initialized session."""
     parameters = StdioServerParameters(
-        command=command, args=["--transport", "stdio"], cwd=str(PROJECT_ROOT)
+        command=command,
+        args=["--transport", "stdio", "--config", str(config_path)],
+        cwd=str(PROJECT_ROOT),
     )
     async with (
         stdio_client(parameters) as (read_stream, write_stream),
@@ -195,11 +200,21 @@ def _stop_process(process: subprocess.Popen[bytes]) -> None:
 
 
 @asynccontextmanager
-async def _http_server(command: str) -> AsyncIterator[str]:
+async def _http_server(command: str, config_path: Path) -> AsyncGenerator[str, None]:
     """Run the server over HTTP and yield its MCP endpoint URL."""
     port = _available_port()
     process = subprocess.Popen(  # noqa: S603 - executes the installed project console script.
-        [command, "--transport", "http", "--host", LOOPBACK_HOST, "--port", str(port)],
+        [
+            command,
+            "--transport",
+            "http",
+            "--host",
+            LOOPBACK_HOST,
+            "--port",
+            str(port),
+            "--config",
+            str(config_path),
+        ],
         cwd=PROJECT_ROOT,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -212,18 +227,71 @@ async def _http_server(command: str) -> AsyncIterator[str]:
 
 
 @asynccontextmanager
-async def _http_session(command: str) -> AsyncIterator[ClientSession]:
-    """Start the server over HTTP and yield an initialized session."""
+async def _http_session(
+    url: str, api_key: str | None = None
+) -> AsyncGenerator[ClientSession, None]:
+    """Connect to an HTTP server and yield an initialized session."""
+    headers = {"Authorization": f"Bearer {api_key}"} if api_key is not None else {}
     async with (
-        _http_server(command) as url,
-        streamable_http_client(url) as (read_stream, write_stream, _),
+        httpx.AsyncClient(headers=headers) as http_client,
+        streamable_http_client(url, http_client=http_client) as (
+            read_stream,
+            write_stream,
+        ),
         ClientSession(read_stream, write_stream) as session,
     ):
         await session.initialize()
         yield session
 
 
-TRANSPORTS: dict[str, SessionFactory] = {"stdio": _stdio_session, "http": _http_session}
+async def _assert_http_request_rejected(url: str, api_key: str | None) -> None:
+    """Require HTTP requests with missing or incorrect keys to return unauthorized."""
+    headers = {"Authorization": f"Bearer {api_key}"} if api_key is not None else {}
+    async with httpx.AsyncClient() as client:
+        response = await client.get(url, headers=headers)
+    if response.status_code != HTTP_UNAUTHORIZED_STATUS:
+        _fail(f"HTTP request with {api_key or 'no key'} was not rejected: {response.status_code}")
+
+
+def _write_config(directory: Path, enabled: bool, keys: list[str]) -> Path:
+    """Write a temporary YAML configuration as JSON-compatible YAML."""
+    path = directory / f"config-{enabled}.yaml"
+    config = {"auth": {"enabled": enabled, "keys": keys}}
+    path.write_text(json.dumps(config), encoding="utf-8")
+    return path
+
+
+async def _run_stdio(command: str, config_path: Path) -> None:
+    """Check that stdio works regardless of HTTP authentication settings."""
+    async with _stdio_session(command, config_path) as session:
+        await _verify_session(session, "stdio")
+
+
+async def _run_http_without_auth(command: str, config_path: Path) -> None:
+    """Check that HTTP works without a key when authentication is disabled."""
+    async with _http_server(command, config_path) as url, _http_session(url) as session:
+        await _verify_session(session, "http (authentication disabled)")
+
+
+async def _run_http_with_auth(command: str, config_path: Path, api_key: str) -> None:
+    """Check key acceptance and rejection when HTTP authentication is enabled."""
+    async with _http_server(command, config_path) as url:
+        await _assert_http_request_rejected(url, None)
+        await _assert_http_request_rejected(url, "invalid-test-key")
+        async with _http_session(url, api_key) as session:
+            await _verify_session(session, "http (authenticated)")
+
+
+async def _run(command: str) -> None:
+    """Run stdio and both HTTP authentication scenarios with temporary configs."""
+    with tempfile.TemporaryDirectory() as temporary_directory:
+        directory = Path(temporary_directory)
+        api_key = secrets.token_urlsafe(32)
+        disabled_config = _write_config(directory, False, [])
+        enabled_config = _write_config(directory, True, [api_key])
+        await _run_stdio(command, enabled_config)
+        await _run_http_without_auth(command, disabled_config)
+        await _run_http_with_auth(command, enabled_config, api_key)
 
 
 # ---------------------------------------------------------------------------
@@ -239,13 +307,6 @@ async def _verify_session(session: ClientSession, transport: str) -> None:
         _fail(f"No check registered for tools: {sorted(unchecked)}")
     for check in CHECKS:
         await check.run(session, transport, listed)
-
-
-async def _run(command: str) -> None:
-    """Run every check over every transport."""
-    for transport, open_session in TRANSPORTS.items():
-        async with open_session(command) as session:
-            await _verify_session(session, transport)
 
 
 async def main() -> int:

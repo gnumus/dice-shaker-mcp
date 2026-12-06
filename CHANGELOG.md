@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0
+
+- Require YAML configuration at startup and support `--config` / `-c` to select
+  the file. HTTP supports optional static Bearer-key authentication; stdio remains
+  unauthenticated. Masked authentication logging is opt-in.
+
 ## 0.1.0
 
 - Add the `get_random_int` MCP tool with inclusive bounds and a configurable

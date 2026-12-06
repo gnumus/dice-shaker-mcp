@@ -8,7 +8,6 @@ from pathlib import Path
 import pytest
 from fastmcp import Client
 from fastmcp.client.client import CallToolResult
-from fastmcp.client.tasks import ToolTask
 from fastmcp.exceptions import ToolError
 from mcp.types import Tool
 
@@ -27,10 +26,7 @@ async def _list_tools(dependencies: Dependencies) -> list[Tool]:
 async def _call_tool(dependencies: Dependencies, minimum: int, maximum: int) -> CallToolResult:
     server = create_server(dependencies.settings, dependencies.rng)
     async with Client(server) as client:
-        result = await client.call_tool(
-            "get_random_int", {"min": minimum, "max": maximum}, task=False
-        )
-    assert not isinstance(result, ToolTask)
+        result = await client.call_tool("get_random_int", {"min": minimum, "max": maximum})
     return result
 
 
@@ -76,4 +72,4 @@ def test_get_random_int_schema_matches_snapshot(dependencies: Dependencies) -> N
     """The published input schema remains consciously versioned."""
     tools = asyncio.run(_list_tools(dependencies))
     tool = next(tool for tool in tools if tool.name == "get_random_int")
-    assert tool.inputSchema == json.loads(SNAPSHOT.read_text(encoding="utf-8"))
+    assert tool.input_schema == json.loads(SNAPSHOT.read_text(encoding="utf-8"))

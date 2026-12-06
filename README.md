@@ -16,10 +16,13 @@ python -m pip install -e '.[dev]'
 
 ## Run
 
-The server uses stdio by default:
+The server requires a YAML configuration file in the working directory named
+`config.yaml` by default. Copy `config.yaml.sample` and edit its authentication
+settings before starting the server:
 
 ```text
-dice-shaker-mcp
+copy config.yaml.sample config.yaml
+dice-shaker-mcp --transport stdio
 ```
 
 For Streamable HTTP:
@@ -29,8 +32,8 @@ dice-shaker-mcp --transport http --host 127.0.0.1 --port 8000
 ```
 
 The HTTP MCP endpoint is `http://127.0.0.1:8000/mcp`. CLI options are
-`--transport` (`stdio` or `http`), `--host`, `--port`, and `--log-level`.
-Environment-backed settings use the `DICE_SHAKER_` prefix.
+`--transport` (`stdio` or `http`), `--host`, `--port`, `--log-level`, and
+`--config`. Environment-backed settings use the `DICE_SHAKER_` prefix.
 
 ## Tool
 

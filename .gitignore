@@ -6,3 +6,7 @@ __pycache__/
 .coverage
 htmlcov/
 *.egg-info/
+*.md
+!README.md
+!CHANGELOG.md
+config.yaml
